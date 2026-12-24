@@ -94,6 +94,8 @@
          outre globales comme les représentations, pas propres à une chaîne. -->
     <div class="sec" id="interSec" hidden style="margin-top:12px;">Interactions</div>
     <div id="interactions"></div>
+    <div class="sec" id="chargesSec" hidden style="margin-top:12px;">Étiquettes</div>
+    <div id="chargesIci"></div>
     <div class="sec" style="margin-top:12px;">Chaînes</div>
     <div id="allbtns">
       <button id="showAll">Tout afficher</button>
@@ -176,7 +178,7 @@
   });
 })();
 </script>
-<script type="application/json" id="donnees">{"modele": "model.glb", "spec": {"chains": [{"key": "protein~A", "family": "protein", "chain": "A", "label": "A · AQUAPORIN 1", "esp_scale_kt": 15.36838024229261, "esp_min_kt": -64.67571853302988, "esp_max_kt": 177.94973896456665}, {"key": "sugar~A", "family": "sugar", "chain": "A", "label": "A · BNG", "esp_scale_kt": 15.36838024229261, "esp_min_kt": -64.67571853302988, "esp_max_kt": 177.94973896456665}], "reps": ["cartoon", "bs", "surf", "esp"]}}</script>
+<script type="application/json" id="donnees">{"modele": "model.glb", "spec": {"chains": [{"key": "protein~A", "family": "protein", "chain": "A", "label": "A · AQUAPORIN 1", "esp_scale_kt": 15.36362309710563, "esp_min_kt": -63.99746943122647, "esp_max_kt": 177.94973896456668}, {"key": "sugar~A", "family": "sugar", "chain": "A", "label": "A · BNG", "esp_scale_kt": 15.36362309710563, "esp_min_kt": -63.99746943122647, "esp_max_kt": 177.94973896456668}], "reps": ["cartoon", "bs", "surf", "esp"], "charges": {"protein~A": [[29.362, 19.955, 2.725, 1, 0.43], [38.545, 15.605, -3.259, -1, 0.43], [32.43, 21.386, 4.436, 1, 0.43], [32.007, 12.966, 6.097, 1, 0.43], [45.341, 14.137, 9.651, 1, 0.43], [46.571, 17.772, 8.564, 1, 0.43], [37.586, 26.241, 19.371, -1, 0.43], [59.194, 31.303, 55.55, 1, 0.43], [46.583, 42.731, 41.224, -1, 0.43], [47.735, 35.908, 41.422, 1, 0.43], [33.046, 23.776, 9.915, 1, 0.43], [38.987, 26.606, 53.55, -1, 0.43], [28.863, 35.176, 35.653, -1, 0.43], [28.759, 41.041, 8.988, -1, 0.43], [33.184, 33.622, 6.855, 1, 0.43], [24.606, 43.398, 7.388, 1, 0.43], [33.521, 47.316, 12.6, 1, 0.43], [35.041, 49.109, 0.954, 1, 0.43], [34.246, 47.858, 9.455, -1, 0.43], [35.108, 41.76, 43.293, -1, 0.43], [36.826, 30.392, 37.07, 1, 0.43], [22.9, 28.928, 44.219, -1, 0.43], [22.79, 36.558, 13.097, -1, 0.43], [25.421, 37.199, 10.773, 1, 0.43], [12.858, 32.878, 3.756, -1, 0.43], [17.296, 32.97, 2.353, -1, 0.43], [18.914, 37.819, 7.26, 1, 0.43], [18.372, 28.294, 0.092, 1, 0.43]]}}}</script>
 <script type="module">
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -436,6 +438,66 @@ function poserLesImposteurs(root, gltf) {
   }
   return marquees.length;
 }
+const TAILLE_DU_SIGNE = 0.8;                    // Å : le diamètre du rond
+const AVANCE_DU_SIGNE = 1.5;                    // Å : vers l'œil, devant les atomes liés au sien
+const COULEUR_DU_SIGNE = { positif: '#1547c0', negatif: '#c01818' };
+
+// Le rond et son signe. Les barres sont dessinées, pas écrites : centrées quelle que soit la police.
+function matiereDuSigne(q) {
+  const toile = document.createElement('canvas');
+  toile.width = toile.height = 128;
+  const c = toile.getContext('2d'), couleur = q > 0 ? COULEUR_DU_SIGNE.positif : COULEUR_DU_SIGNE.negatif;
+  c.fillStyle = '#ffffff'; c.strokeStyle = couleur; c.lineWidth = 12;
+  c.beginPath(); c.arc(64, 64, 57, 0, 2 * Math.PI); c.fill(); c.stroke();
+  c.fillStyle = couleur;
+  const seul = Math.abs(q) === 1, x = seul ? 64 : 88, bras = seul ? 32 : 19, demi = seul ? 8 : 6;
+  c.fillRect(x - bras, 64 - demi, 2 * bras, 2 * demi);
+  if (q > 0) c.fillRect(x - demi, 64 - bras, 2 * demi, 2 * bras);
+  if (!seul) {
+    c.font = '700 72px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText(String(Math.abs(q)), 42, 68);
+  }
+  const carte = new THREE.CanvasTexture(toile);
+  carte.colorSpace = THREE.SRGBColorSpace;
+  const m = new THREE.PointsMaterial({ map: carte, alphaTest: 0.5, toneMapped: false,
+    size: TAILLE_DU_SIGNE / Math.tan(camera.fov * Math.PI / 360) });
+  m.onBeforeCompile = (shader) => {
+    shader.vertexShader = 'attribute float rayon;\n' + shader.vertexShader
+      .replace('#include <project_vertex>', '#include <project_vertex>\n'
+        + 'mvPosition.xyz += vec3( vec2( 0.7071 * ( rayon + ' + (TAILLE_DU_SIGNE / 2).toFixed(3) + ' ) ), '
+        + AVANCE_DU_SIGNE.toFixed(3) + ' );\n'
+        + 'gl_Position = projectionMatrix * mvPosition;');
+  };
+  m.customProgramCacheKey = () => 'feschlab3d-charges';
+  return m;
+}
+
+// { calque: [Points, …] } — `charges` : { calque: [[x, y, z, charge, rayon de la bille], …] }, celles du sidecar.
+// Une charge illisible n'est pas dessinée. Les signes sont posés sous `racine`, dont ils suivent l'orientation.
+function poserLesCharges(racine, charges) {
+  const poses = Object.create(null), matieres = new Map();
+  for (const calque of Object.keys(charges || {})) {
+    const parCharge = new Map();
+    for (const e of charges[calque]) {
+      if (!Array.isArray(e) || e.length !== 5 || !e.every(Number.isFinite)
+          || !e[3] || !Number.isInteger(e[3])) continue;
+      if (!parCharge.has(e[3])) parCharge.set(e[3], []);
+      parCharge.get(e[3]).push(e);
+    }
+    if (!parCharge.size) continue;
+    poses[calque] = [...parCharge].map(([q, liste]) => {
+      if (!matieres.has(q)) matieres.set(q, matiereDuSigne(q));
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(liste.flatMap(e => e.slice(0, 3)), 3));
+      g.setAttribute('rayon', new THREE.Float32BufferAttribute(liste.map(e => e[4]), 1));
+      const signes = new THREE.Points(g, matieres.get(q));
+      racine.add(signes);
+      return signes;
+    });
+  }
+  return poses;
+}
 
 // L'adresse du modèle et son sidecar viennent du bloc de données : des DONNÉES, jamais du code.
 // Lues SANS HÉRITAGE (`_en_bloc_de_donnees`) : chaque objet du bloc est sans prototype, si bien
@@ -614,6 +676,9 @@ function partenaireMontre(partenaire) {
   return partenaire == null || !byGroup[partenaire] || calqueMontreSesAtomes(partenaire);
 }
 
+let charges = Object.create(null);        // group -> les signes de ses charges (`poserLesCharges`)
+let chargesOn = true;                     // la case « Charges formelles »
+
 function applyVisibility() {
   const atomes = duBallAndStickEstMontre();   // calculé UNE fois par passe
   for (const m of meshes) {
@@ -626,6 +691,21 @@ function applyVisibility() {
     // le calque qu'elle nomme montre ses atomes (JP, 12/12).
     m.o.visible = repOn && (chainEnabled[m.group] !== false) && partenaireMontre(m.partenaire);
   }
+  // Un signe se montre avec les ATOMES de son calque : en ruban, il n'aurait rien à désigner.
+  for (const g of Object.keys(charges))
+    for (const s of charges[g]) s.visible = chargesOn && calqueMontreSesAtomes(g);
+}
+
+// La case « Charges formelles », cochée — posée seulement quand le modèle en porte.
+function buildCharges() {
+  if (!Object.keys(charges).length) return;
+  document.getElementById('chargesSec').hidden = false;
+  const row = document.createElement('label'); row.className = 'chain';
+  const cb = document.createElement('input'); cb.type = 'checkbox'; cb.id = 'charges'; cb.checked = true;
+  cb.addEventListener('change', () => { chargesOn = cb.checked; applyVisibility(); });
+  row.appendChild(cb);
+  row.appendChild(document.createTextNode(' Charges formelles'));
+  document.getElementById('chargesIci').appendChild(row);
 }
 
 function buildInteractions() {
@@ -704,7 +784,9 @@ loader.load(DONNEES.modele, (gltf) => {
   orienterSelonSesAxes(root);
   root.traverse(o => { if (o.isMesh) ranger(o, nomBrut(o, gltf)); });
   fit(root);
+  charges = poserLesCharges(root, SPEC.charges);          // après le cadrage, qui est celui des atomes
   buildReps();
+  buildCharges();
   buildInteractions();
   buildChains();
   setOpacity(document.getElementById('opacity').value / 100);
